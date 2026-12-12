@@ -7,6 +7,9 @@ import {
   Type,
   Sparkles,
   FolderHeart,
+  FolderOpen,
+  FilePlus2,
+  Copy,
   Trash2,
   AlertTriangle,
   ChevronLeft,
@@ -18,6 +21,7 @@ import type {
   DecalAsset,
   DecalPaperType,
   MeasureUnit,
+  SavedDecalSheet,
   SheetDecalItem,
   SheetSettings,
 } from '../types';
@@ -36,15 +40,27 @@ import {
 } from '../utils/decalExport';
 import {
   deleteDecalFromLibrary,
+  deleteSavedSheet,
   loadAllDecals,
+  loadAllSavedSheets,
   loadSheetState,
   saveDecalToLibrary,
+  saveSheetProject,
   saveSheetState,
 } from '../utils/decalLibraryDb';
+import {
+  buildSheetSnapshot,
+  createSheetId,
+  DEFAULT_SHEET_SETTINGS,
+  makeSafeSheetFilename,
+  parseSheetFileJson,
+  serializeSheetFile,
+} from '../utils/sheetProject';
 import { formatDateStamp, loadImageElement, saveBlobWithPicker } from '../utils/fileIO';
 import { DecalImagePrep } from './DecalImagePrep';
 import { DecalTextMaker } from './DecalTextMaker';
 import { GeminiDecalWizard } from './GeminiDecalWizard';
+import { SavedSheetsModal } from './SavedSheetsModal';
 
 interface DecalStudioProps {
   onToast: (text: string, tone?: 'info' | 'success' | 'error') => void;
@@ -52,17 +68,6 @@ interface DecalStudioProps {
 
 type StudioTab = 'sheet' | 'add';
 type AddSubTab = 'upload' | 'text' | 'gemini' | 'library';
-
-const DEFAULT_SETTINGS: SheetSettings = {
-  unit: 'in',
-  paperType: 'clear',
-  spacingIn: 0.08,
-  marginIn: 0.35,
-  showCutGuides: false,
-  showCalibrationBar: true,
-  mirrorFlip: false,
-  dpi: 300,
-};
 
 const BACKING_PRESETS = [
   { label: 'None (White)', value: null },
@@ -147,8 +152,17 @@ export function DecalStudio({ onToast }: DecalStudioProps) {
   const [addSubTab, setAddSubTab] = useState<AddSubTab>('text');
 
   const [library, setLibrary] = useState<DecalAsset[]>([]);
+  const [savedSheets, setSavedSheets] = useState<SavedDecalSheet[]>([]);
+  const [showSavedModal, setShowSavedModal] = useState(false);
+
+  // Active sheet project state
+  const [activeSheetId, setActiveSheetId] = useState<string>(() => createSheetId());
+  const [activeSheetName, setActiveSheetName] = useState<string>('Untitled Sheet');
+  const [activeSheetCreatedAt, setActiveSheetCreatedAt] = useState<number>(() => Date.now());
   const [items, setItems] = useState<SheetDecalItem[]>([]);
-  const [settings, setSettings] = useState<SheetSettings>(DEFAULT_SETTINGS);
+  const [settings, setSettings] = useState<SheetSettings>(DEFAULT_SHEET_SETTINGS);
+  /** Self-contained snapshot assets loaded with the active sheet (so deleting library items never breaks sheets) */
+  const [sheetSnapshotAssets, setSheetSnapshotAssets] = useState<DecalAsset[]>([]);
   const [hydrated, setHydrated] = useState(false);
 
   const [activePageIndex, setActivePageIndex] = useState(0);
@@ -158,33 +172,44 @@ export function DecalStudio({ onToast }: DecalStudioProps) {
   const [imageMapVersion, setImageMapVersion] = useState(0);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Load persisted Decal Library & active sheet on mount
+  // Load persisted Decal Library, Saved Sheets & active sheet on mount
   useEffect(() => {
     let active = true;
-    Promise.all([loadAllDecals(), loadSheetState()]).then(([savedDecals, savedSheet]) => {
-      if (!active) return;
-      setLibrary(savedDecals);
-      if (savedSheet) {
-        setItems(savedSheet.items);
-        setSettings({ ...DEFAULT_SETTINGS, ...savedSheet.settings });
+    Promise.all([loadAllDecals(), loadAllSavedSheets(), loadSheetState()]).then(
+      ([savedDecals, allSheets, savedActive]) => {
+        if (!active) return;
+        setLibrary(savedDecals);
+        setSavedSheets(allSheets);
+
+        if (savedActive) {
+          setActiveSheetId(savedActive.activeSheetId || createSheetId());
+          setActiveSheetName(savedActive.activeSheetName || 'Untitled Sheet');
+          setActiveSheetCreatedAt(savedActive.activeSheetCreatedAt || Date.now());
+          setItems(savedActive.items);
+          setSettings({ ...DEFAULT_SHEET_SETTINGS, ...savedActive.settings });
+          setSheetSnapshotAssets(savedActive.assetsSnapshot ?? []);
+        }
+        setHydrated(true);
       }
-      setHydrated(true);
-    });
+    );
     return () => {
       active = false;
     };
   }, []);
 
-  // Persist active sheet changes
-  useEffect(() => {
-    if (!hydrated) return;
-    void saveSheetState({ items, settings });
-  }, [items, settings, hydrated]);
+  // Unified lookup: library + self-contained active sheet snapshot assets
+  const assetsById = useMemo(() => {
+    const map = new Map<string, DecalAsset>();
+    for (const a of sheetSnapshotAssets) map.set(a.id, a);
+    for (const d of library) map.set(d.id, d);
+    return map;
+  }, [library, sheetSnapshotAssets]);
 
-  // Decode library images into cache for instant canvas rendering
+  // Decode all library + active-sheet snapshot images into cache for instant canvas rendering
   useEffect(() => {
     let active = true;
-    const missing = library.filter((d) => !imageMapRef.current.has(d.id));
+    const allAssets = Array.from(assetsById.values());
+    const missing = allAssets.filter((d) => !imageMapRef.current.has(d.id));
     if (missing.length === 0) return;
     Promise.all(
       missing.map(async (d) => {
@@ -197,13 +222,45 @@ export function DecalStudio({ onToast }: DecalStudioProps) {
     return () => {
       active = false;
     };
-  }, [library]);
+  }, [assetsById]);
 
-  const assetsById = useMemo(() => {
-    const map = new Map<string, DecalAsset>();
-    for (const d of library) map.set(d.id, d);
-    return map;
-  }, [library]);
+  // Auto-save active sheet & keep Saved Sheets store synced whenever sheet has content or a custom name
+  useEffect(() => {
+    if (!hydrated) return;
+
+    const snapshot = buildSheetSnapshot({
+      id: activeSheetId,
+      name: activeSheetName,
+      items,
+      settings,
+      assetsById,
+      createdAt: activeSheetCreatedAt,
+      updatedAt: Date.now(),
+    });
+
+    void saveSheetState({
+      activeSheetId: snapshot.id,
+      activeSheetName: activeSheetName,
+      activeSheetCreatedAt: snapshot.createdAt,
+      items: snapshot.items,
+      settings: snapshot.settings,
+      assetsSnapshot: snapshot.assetsSnapshot,
+    });
+
+    const isNamed =
+      activeSheetName.trim().length > 0 && activeSheetName.trim() !== 'Untitled Sheet';
+    const alreadySaved = savedSheets.some((s) => s.id === activeSheetId);
+
+    if (items.length > 0 || isNamed || alreadySaved) {
+      void saveSheetProject(snapshot);
+      setSavedSheets((prev) => {
+        const filtered = prev.filter((s) => s.id !== snapshot.id);
+        return [snapshot, ...filtered];
+      });
+    }
+    // Intentionally omit `savedSheets` from deps to avoid loop
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSheetId, activeSheetName, activeSheetCreatedAt, items, settings, assetsById, hydrated]);
 
   const packedSheet = useMemo(
     () => packDecalSheet(items, assetsById, settings),
@@ -242,8 +299,10 @@ export function DecalStudio({ onToast }: DecalStudioProps) {
       setLibrary((prev) => [asset, ...prev]);
       void saveDecalToLibrary(asset);
     }
+    setSheetSnapshotAssets((prev) =>
+      prev.some((a) => a.id === asset.id) ? prev : [...prev, asset]
+    );
 
-    // Default to 0.50" wide (classic Hot Wheels door decal scale) and qty 10
     const newItem: SheetDecalItem = {
       id: `item_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       decalId: asset.id,
@@ -267,17 +326,153 @@ export function DecalStudio({ onToast }: DecalStudioProps) {
   };
 
   const handleDeleteFromLibrary = async (id: string) => {
+    // Keep self-contained snapshot if the active sheet still uses this decal!
+    const deletedAsset = library.find((d) => d.id === id);
+    if (deletedAsset && items.some((it) => it.decalId === id)) {
+      setSheetSnapshotAssets((prev) =>
+        prev.some((a) => a.id === id) ? prev : [...prev, deletedAsset]
+      );
+    }
     setLibrary((prev) => prev.filter((d) => d.id !== id));
-    setItems((prev) => prev.filter((it) => it.decalId !== id));
     await deleteDecalFromLibrary(id);
-    onToast('Removed decal from your library.', 'info');
+    onToast('Removed decal from your library (existing saved sheets stay intact).', 'info');
+  };
+
+  // ==================== SAVED SHEETS & PORTABLE .KIRBYSHOP HANDLERS ====================
+  const openSavedSheet = (sheet: SavedDecalSheet) => {
+    setActiveSheetId(sheet.id);
+    setActiveSheetName(sheet.name);
+    setActiveSheetCreatedAt(sheet.createdAt);
+    setItems(sheet.items.map((it) => ({ ...it })));
+    setSettings({ ...DEFAULT_SHEET_SETTINGS, ...sheet.settings });
+    setSheetSnapshotAssets(sheet.assetsSnapshot.map((a) => ({ ...a })));
+    setActivePageIndex(0);
+    setTab('sheet');
+    onToast(`Opened "${sheet.name}"!`, 'success');
+  };
+
+  const handleNewBlankSheet = () => {
+    const now = Date.now();
+    setActiveSheetId(createSheetId());
+    setActiveSheetName('Untitled Sheet');
+    setActiveSheetCreatedAt(now);
+    setItems([]);
+    setSheetSnapshotAssets([]);
+    setActivePageIndex(0);
+    setTab('sheet');
+    onToast('Started a fresh blank sheet. Your previous sheet is auto-saved!', 'info');
+  };
+
+  const handleDuplicateSheet = (source?: SavedDecalSheet) => {
+    const baseSheet =
+      source ??
+      buildSheetSnapshot({
+        id: activeSheetId,
+        name: activeSheetName,
+        items,
+        settings,
+        assetsById,
+        createdAt: activeSheetCreatedAt,
+      });
+
+    const now = Date.now();
+    const copyName = `${baseSheet.name.replace(/\s*\(Copy\)$/i, '')} (Copy)`;
+    const cloned: SavedDecalSheet = {
+      ...baseSheet,
+      id: createSheetId(),
+      name: copyName,
+      items: baseSheet.items.map((it, idx) => ({
+        ...it,
+        id: `item_${now}_${idx}`,
+      })),
+      assetsSnapshot: baseSheet.assetsSnapshot.map((a) => ({ ...a })),
+      createdAt: now,
+      updatedAt: now,
+    };
+
+    void saveSheetProject(cloned);
+    setSavedSheets((prev) => [cloned, ...prev]);
+    openSavedSheet(cloned);
+    onToast(`Created copy "${copyName}"!`, 'success');
+  };
+
+  const handleDeleteSavedSheet = async (id: string) => {
+    await deleteSavedSheet(id);
+    const remaining = savedSheets.filter((s) => s.id !== id);
+    setSavedSheets(remaining);
+    if (id === activeSheetId) {
+      if (remaining.length > 0) {
+        openSavedSheet(remaining[0]);
+      } else {
+        const now = Date.now();
+        setActiveSheetId(createSheetId());
+        setActiveSheetName('Untitled Sheet');
+        setActiveSheetCreatedAt(now);
+        setItems([]);
+        setSheetSnapshotAssets([]);
+      }
+    }
+    onToast('Deleted saved sheet.', 'info');
+  };
+
+  const handleExportSheetFile = async (sheetToExport?: SavedDecalSheet) => {
+    const sheet =
+      sheetToExport ??
+      buildSheetSnapshot({
+        id: activeSheetId,
+        name: activeSheetName,
+        items,
+        settings,
+        assetsById,
+        createdAt: activeSheetCreatedAt,
+      });
+
+    try {
+      const json = serializeSheetFile(sheet);
+      const blob = new Blob([json], { type: 'application/json' });
+      const fileName = makeSafeSheetFilename(sheet.name);
+      const res = await saveBlobWithPicker(blob, fileName, 'kirbyshop-decals', 'kirbyshop');
+      if (res.saved) {
+        onToast(`Saved editable sheet file "${res.fileName}"!`, 'success');
+      }
+    } catch {
+      onToast('Could not save the .kirbyshop sheet file.', 'error');
+    }
+  };
+
+  const handleImportSheetFile = async (file: File) => {
+    try {
+      const text = await file.text();
+      const imported = parseSheetFileJson(text);
+
+      // Also save any embedded decals into My Saved Library if missing so Dad can reuse them later
+      const existingLibIds = new Set(library.map((d) => d.id));
+      const newLibraryDecals = imported.assetsSnapshot.filter((a) => !existingLibIds.has(a.id));
+      if (newLibraryDecals.length > 0) {
+        setLibrary((prev) => [...newLibraryDecals, ...prev]);
+        for (const d of newLibraryDecals) {
+          void saveDecalToLibrary(d);
+        }
+      }
+
+      await saveSheetProject(imported);
+      setSavedSheets((prev) => [imported, ...prev]);
+      openSavedSheet(imported);
+      setShowSavedModal(false);
+      onToast(
+        `Opened "${imported.name}" (${imported.items.length} decal${imported.items.length === 1 ? '' : 's'})!`,
+        'success'
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not open that .kirbyshop file.';
+      onToast(msg, 'error');
+    }
   };
 
   const handlePaperTypeChange = (paperType: DecalPaperType) => {
     setSettings((prev) => ({
       ...prev,
       paperType,
-      // Auto-turn on faint cut guides when switching to White paper for easy cutting
       showCutGuides: paperType === 'white' ? true : prev.showCutGuides,
     }));
   };
@@ -287,9 +482,10 @@ export function DecalStudio({ onToast }: DecalStudioProps) {
     setExporting('pdf');
     try {
       const blob = await exportSheetAsPdfBlob(packedSheet, assetsById, settings);
+      const slug = makeSafeSheetFilename(activeSheetName).replace(/\.kirbyshop$/, '');
       const res = await saveBlobWithPicker(
         blob,
-        `hotwheels_decals_${formatDateStamp()}.pdf`,
+        `${slug}_${formatDateStamp()}.pdf`,
         'kirbyshop-decals',
         'pdf'
       );
@@ -313,10 +509,11 @@ export function DecalStudio({ onToast }: DecalStudioProps) {
     setExporting('png');
     try {
       const blob = await exportSheetPageAsPngBlob(page, imageMapRef.current, settings);
+      const slug = makeSafeSheetFilename(activeSheetName).replace(/\.kirbyshop$/, '');
       const suffix = packedSheet.pages.length > 1 ? `_page${page.pageNumber}` : '';
       const res = await saveBlobWithPicker(
         blob,
-        `hotwheels_decals_${formatDateStamp()}${suffix}_${settings.dpi}dpi.png`,
+        `${slug}_${formatDateStamp()}${suffix}_${settings.dpi}dpi.png`,
         'kirbyshop-decals',
         'png'
       );
@@ -339,6 +536,10 @@ export function DecalStudio({ onToast }: DecalStudioProps) {
   };
 
   const currentPage = packedSheet.pages[activePageIndex] ?? packedSheet.pages[0];
+  const isCurrentSheetSaved =
+    items.length > 0 ||
+    (activeSheetName.trim().length > 0 && activeSheetName.trim() !== 'Untitled Sheet') ||
+    savedSheets.some((s) => s.id === activeSheetId);
 
   return (
     <main className="main-container">
@@ -372,6 +573,64 @@ export function DecalStudio({ onToast }: DecalStudioProps) {
           >
             <Plus size={18} />
             Add / Make a Decal
+          </button>
+        </div>
+      </div>
+
+      {/* Saved Editable Sheet Bar */}
+      <div className="sheet-project-bar">
+        <div className="sheet-project-name-wrap">
+          <label htmlFor="sheet-name-input" className="sheet-project-label">
+            Sheet Name
+          </label>
+          <input
+            id="sheet-name-input"
+            type="text"
+            className="input sheet-name-input"
+            value={activeSheetName}
+            onChange={(e) => setActiveSheetName(e.target.value)}
+            placeholder="e.g., '69 Camaro Build"
+            maxLength={64}
+          />
+          {isCurrentSheetSaved && (
+            <span className="autosave-badge" title="Changes save automatically on this computer">
+              <Check size={14} />
+              Saved
+            </span>
+          )}
+        </div>
+
+        <div className="sheet-project-actions">
+          <button
+            id="open-saved-sheets-btn"
+            type="button"
+            className="btn btn-sm btn-primary"
+            onClick={() => setShowSavedModal(true)}
+          >
+            <FolderOpen size={16} />
+            Saved Sheets ({savedSheets.length})
+          </button>
+
+          <button
+            id="duplicate-sheet-btn"
+            type="button"
+            className="btn btn-sm"
+            disabled={items.length === 0}
+            onClick={() => handleDuplicateSheet()}
+            title="Duplicate this sheet as a new copy"
+          >
+            <Copy size={15} />
+            Make a Copy
+          </button>
+
+          <button
+            id="new-sheet-btn"
+            type="button"
+            className="btn btn-sm"
+            onClick={handleNewBlankSheet}
+          >
+            <FilePlus2 size={16} />
+            New Sheet
           </button>
         </div>
       </div>
@@ -587,7 +846,7 @@ export function DecalStudio({ onToast }: DecalStudioProps) {
                 >
                   <p style={{ fontWeight: 700, fontSize: '1.02rem' }}>Your decal sheet is empty</p>
                   <p style={{ fontSize: '0.92rem', color: 'var(--ink-secondary)', maxWidth: 300 }}>
-                    Add racing numbers, upload a logo, ask Gemini to extract a decal, or pick one from your library.
+                    Add racing numbers, upload a logo, ask Gemini to extract a decal, or open a saved sheet above.
                   </p>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'center' }}>
                     <button
@@ -957,6 +1216,22 @@ export function DecalStudio({ onToast }: DecalStudioProps) {
             </div>
           </div>
         </div>
+      )}
+
+      {showSavedModal && (
+        <SavedSheetsModal
+          sheets={savedSheets}
+          activeSheetId={activeSheetId}
+          canExportCurrent={items.length > 0}
+          onOpenSheet={openSavedSheet}
+          onDuplicateSheet={handleDuplicateSheet}
+          onDeleteSheet={(id) => void handleDeleteSavedSheet(id)}
+          onExportSheetFile={(s) => void handleExportSheetFile(s)}
+          onExportCurrentFile={() => void handleExportSheetFile()}
+          onImportSheetFile={(f) => void handleImportSheetFile(f)}
+          onNewSheet={handleNewBlankSheet}
+          onClose={() => setShowSavedModal(false)}
+        />
       )}
     </main>
   );

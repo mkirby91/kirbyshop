@@ -452,5 +452,82 @@ describe('crop alignment & accuracy', () => {
   });
 });
 
+describe('saved decal sheets & .kirbyshop files', () => {
+  it('builds self-contained deduped decal snapshots and roundtrips .kirbyshop JSON cleanly', async () => {
+    const {
+      buildSheetSnapshot,
+      DEFAULT_SHEET_SETTINGS,
+      getSheetSummaryStats,
+      makeSafeSheetFilename,
+      parseSheetFileJson,
+      serializeSheetFile,
+    } = await import('../sheetProject');
+
+    const asset1: DecalAsset = {
+      id: 'd1',
+      name: 'Red 55',
+      dataUrl: 'data:image/png;base64,AAAA',
+      widthPx: 400,
+      heightPx: 250,
+      hasWhitePixels: false,
+      createdAt: 100,
+      source: 'text-maker',
+    };
+    const asset2: DecalAsset = {
+      id: 'd2',
+      name: 'Unused Logo',
+      dataUrl: 'data:image/png;base64,BBBB',
+      widthPx: 300,
+      heightPx: 300,
+      hasWhitePixels: true,
+      createdAt: 200,
+      source: 'upload',
+    };
+
+    const assetsById = new Map<string, DecalAsset>([
+      ['d1', asset1],
+      ['d2', asset2],
+    ]);
+
+    const snapshot = buildSheetSnapshot({
+      id: 'sheet_1',
+      name: "'69 Camaro Build!",
+      items: [
+        { id: 'i1', decalId: 'd1', maxWidthIn: 0.5, maxHeightIn: null, quantity: 20, backingColor: '#C62828' },
+        { id: 'i2', decalId: 'd1', maxWidthIn: 0.25, maxHeightIn: null, quantity: 15, backingColor: null },
+      ],
+      settings: { ...DEFAULT_SHEET_SETTINGS, paperType: 'white', unit: 'mm' },
+      assetsById,
+    });
+
+    // Dedupes asset1 and omits unused asset2
+    expect(snapshot.assetsSnapshot).toHaveLength(1);
+    expect(snapshot.assetsSnapshot[0].id).toBe('d1');
+
+    const stats = getSheetSummaryStats(snapshot);
+    expect(stats.distinctDecals).toBe(2);
+    expect(stats.totalCount).toBe(35);
+    expect(stats.previewAssets).toHaveLength(1);
+
+    expect(makeSafeSheetFilename("'69 Camaro Build!")).toBe('69_camaro_build.kirbyshop');
+
+    // Portable file roundtrip
+    const rawJson = serializeSheetFile(snapshot);
+    const imported = parseSheetFileJson(rawJson);
+    expect(imported.name).toBe("'69 Camaro Build!");
+    expect(imported.settings.paperType).toBe('white');
+    expect(imported.settings.unit).toBe('mm');
+    expect(imported.items).toHaveLength(2);
+    expect(imported.items[0].quantity).toBe(20);
+    expect(imported.items[0].backingColor).toBe('#C62828');
+    expect(imported.assetsSnapshot[0].dataUrl).toBe('data:image/png;base64,AAAA');
+
+    // Invalid file throws friendly error
+    expect(() => parseSheetFileJson('{"hello": "world"}')).toThrow(/\.kirbyshop/i);
+    expect(() => parseSheetFileJson('not json')).toThrow(/\.kirbyshop/i);
+  });
+});
+
+
 
 

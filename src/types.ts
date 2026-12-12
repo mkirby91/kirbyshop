@@ -78,3 +78,27 @@ export interface SheetSettings {
   mirrorFlip: boolean;
   dpi: 300 | 600;
 }
+
+export interface SavedDecalSheet {
+  id: string;
+  name: string;
+  items: SheetDecalItem[];
+  settings: SheetSettings;
+  /** Self-contained copy of every DecalAsset referenced by `items` */
+  assetsSnapshot: DecalAsset[];
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface KirbyShopSheetFile {
+  format: 'kirbyshop-decal-sheet';
+  version: 1;
+  exportedAt: string;
+  sheet: {
+    name: string;
+    items: SheetDecalItem[];
+    settings: SheetSettings;
+    assetsSnapshot: DecalAsset[];
+  };
+}
+

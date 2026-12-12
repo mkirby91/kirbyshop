@@ -52,7 +52,7 @@ A living backlog of potential upgrades and optional paths for **KirbyShop**, pri
 ### 2.4 Simple Touch-Up Eraser Brush
 - **What it does:** Adds a chunky, undo-able manual eraser brush in **From Image File** and **Ask Gemini** cleanup previews so he can dab away a stray pixel or tiny artifact after automatic background removal.
 
-### 2.5 Saved Editable Decal Sheets (In-App + Portable `.kirbyshop` Files)
+### 2.5 Saved Editable Decal Sheets (In-App + Portable `.kirbyshop` Files) *(Shipped ✓)*
 - **In-App "Saved Sheets" (Primary workflow for Dad):**
   - Clean **Sheet Name** bar at the top of the Decal Studio with **Saved Sheets**, **Make a Copy**, and **New Sheet** buttons.
   - Visual sheet picker showing mini thumbnails of the decals inside each saved sheet (e.g., *"'69 Camaro Build — 3 decals · 65 total · Dec 11"*), plus Open, Duplicate, and Delete.

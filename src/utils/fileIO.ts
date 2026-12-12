@@ -32,12 +32,18 @@ export async function saveBlobWithPicker(
   blob: Blob,
   suggestedName: string,
   folderId: 'kirbyshop-photos' | 'kirbyshop-decals',
-  fileType: 'jpeg' | 'png' | 'pdf'
+  fileType: 'jpeg' | 'png' | 'pdf' | 'kirbyshop'
 ): Promise<SaveResult> {
-  const typesMap: Record<'jpeg' | 'png' | 'pdf', SavePickerType[]> = {
+  const typesMap: Record<'jpeg' | 'png' | 'pdf' | 'kirbyshop', SavePickerType[]> = {
     jpeg: [{ description: 'JPEG Photo', accept: { 'image/jpeg': ['.jpg', '.jpeg'] } }],
     png: [{ description: 'PNG Image', accept: { 'image/png': ['.png'] } }],
     pdf: [{ description: 'Printable PDF Sheet', accept: { 'application/pdf': ['.pdf'] } }],
+    kirbyshop: [
+      {
+        description: 'KirbyShop Decal Sheet (.kirbyshop)',
+        accept: { 'application/json': ['.kirbyshop'] },
+      },
+    ],
   };
 
   const w = window as unknown as WindowWithFilePicker;
@@ -46,7 +52,7 @@ export async function saveBlobWithPicker(
       const handle = await w.showSaveFilePicker({
         suggestedName,
         id: folderId,
-        startIn: fileType === 'pdf' ? 'documents' : 'pictures',
+        startIn: fileType === 'pdf' || fileType === 'kirbyshop' ? 'documents' : 'pictures',
         types: typesMap[fileType],
       });
       const writable = await handle.createWritable();

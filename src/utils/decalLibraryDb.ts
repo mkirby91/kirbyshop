@@ -1,10 +1,14 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { DecalAsset, SheetDecalItem, SheetSettings } from '../types';
+import type { DecalAsset, SavedDecalSheet, SheetDecalItem, SheetSettings } from '../types';
 
 interface KirbyShopSchema extends DBSchema {
   decals: {
     key: string;
     value: DecalAsset;
+  };
+  sheets: {
+    key: string;
+    value: SavedDecalSheet;
   };
   meta: {
     key: string;
@@ -16,10 +20,13 @@ let dbPromise: Promise<IDBPDatabase<KirbyShopSchema>> | null = null;
 
 function getDb(): Promise<IDBPDatabase<KirbyShopSchema>> {
   if (!dbPromise) {
-    dbPromise = openDB<KirbyShopSchema>('kirbyshop-db', 1, {
+    dbPromise = openDB<KirbyShopSchema>('kirbyshop-db', 2, {
       upgrade(db) {
         if (!db.objectStoreNames.contains('decals')) {
           db.createObjectStore('decals', { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains('sheets')) {
+          db.createObjectStore('sheets', { keyPath: 'id' });
         }
         if (!db.objectStoreNames.contains('meta')) {
           db.createObjectStore('meta');
@@ -58,9 +65,41 @@ export async function deleteDecalFromLibrary(id: string): Promise<void> {
   }
 }
 
+export async function loadAllSavedSheets(): Promise<SavedDecalSheet[]> {
+  try {
+    const db = await getDb();
+    const all = await db.getAll('sheets');
+    return all.sort((a, b) => b.updatedAt - a.updatedAt);
+  } catch {
+    return [];
+  }
+}
+
+export async function saveSheetProject(sheet: SavedDecalSheet): Promise<void> {
+  try {
+    const db = await getDb();
+    await db.put('sheets', sheet);
+  } catch {
+    // Ignore storage quota errors gracefully
+  }
+}
+
+export async function deleteSavedSheet(id: string): Promise<void> {
+  try {
+    const db = await getDb();
+    await db.delete('sheets', id);
+  } catch {
+    // Ignore gracefully
+  }
+}
+
 export interface PersistedSheetState {
+  activeSheetId?: string;
+  activeSheetName?: string;
+  activeSheetCreatedAt?: number;
   items: SheetDecalItem[];
   settings: SheetSettings;
+  assetsSnapshot?: DecalAsset[];
 }
 
 export async function loadSheetState(): Promise<PersistedSheetState | null> {

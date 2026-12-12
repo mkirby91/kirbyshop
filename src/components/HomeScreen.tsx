@@ -1,4 +1,13 @@
-import { Images, Printer, ArrowRight, ShieldCheck } from 'lucide-react';
+import { useState } from 'react';
+import {
+  Images,
+  Printer,
+  ArrowRight,
+  ShieldCheck,
+  PlayCircle,
+  Download,
+  X,
+} from 'lucide-react';
 import type { AppScreen } from '../types';
 
 interface HomeScreenProps {
@@ -6,6 +15,8 @@ interface HomeScreenProps {
 }
 
 export function HomeScreen({ onNavigate }: HomeScreenProps) {
+  const [showGuideVideo, setShowGuideVideo] = useState(false);
+
   return (
     <main className="main-container">
       <div className="home-hero">
@@ -51,12 +62,92 @@ export function HomeScreen({ onNavigate }: HomeScreenProps) {
         </button>
       </section>
 
-      <div className="home-footer-note">
+      <div style={{ display: 'flex', justifyContent: 'center', marginTop: 26 }}>
+        <button
+          id="home-watch-guide-btn"
+          type="button"
+          className="btn"
+          onClick={() => setShowGuideVideo(true)}
+        >
+          <PlayCircle size={20} color="var(--accent-blue)" />
+          Watch Quick Video Guide (2:42)
+        </button>
+      </div>
+
+      <div className="home-footer-note" style={{ marginTop: 22 }}>
         <ShieldCheck size={20} color="#1b7a4b" />
         <span>
           Everything runs privately on your computer — saving always asks where to put your new file without touching the original.
         </span>
       </div>
+
+      {showGuideVideo && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="KirbyShop Video Guide"
+          onClick={() => setShowGuideVideo(false)}
+        >
+          <div
+            className="modal-card"
+            style={{ maxWidth: 960 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="modal-header">
+              <div>
+                <h2>KirbyShop Quick Video Guide</h2>
+                <p style={{ fontSize: '0.92rem', color: 'var(--ink-secondary)', marginTop: 2 }}>
+                  A 2-minute walkthrough covering cropping, combining photos, decals, and printing.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                onClick={() => setShowGuideVideo(false)}
+                aria-label="Close Video Guide"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="modal-body" style={{ padding: 16, background: '#0e0c0b' }}>
+              <video
+                src="./kirbyshop_walkthrough.mp4"
+                controls
+                autoPlay
+                playsInline
+                style={{
+                  width: '100%',
+                  maxHeight: '68vh',
+                  borderRadius: 10,
+                  display: 'block',
+                  background: '#000',
+                }}
+              />
+            </div>
+
+            <div className="modal-footer">
+              <a
+                href="./kirbyshop_walkthrough.mp4"
+                download="KirbyShop_Video_Guide.mp4"
+                className="btn btn-sm"
+                style={{ textDecoration: 'none' }}
+              >
+                <Download size={16} />
+                Download Video (MP4)
+              </a>
+              <button
+                type="button"
+                className="btn btn-primary"
+                onClick={() => setShowGuideVideo(false)}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

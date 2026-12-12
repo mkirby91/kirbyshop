@@ -33,7 +33,6 @@ import {
   getDefaultLayoutForCount,
   getUniformBoxAspect,
   renderCombinedCanvas,
-  type ComputedCombinerLayout,
 } from '../utils/combinerLayout';
 import {
   formatDateStamp,
@@ -82,7 +81,6 @@ export function PhotoStudio({ onToast }: PhotoStudioProps) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [inlineCroppingId, setInlineCroppingId] = useState<string | null>(null);
   const [inlineDraftCrop, setInlineDraftCrop] = useState<NormalizedCrop | null>(null);
-  const [frozenLayout, setFrozenLayout] = useState<ComputedCombinerLayout | null>(null);
   const [expandedModalId, setExpandedModalId] = useState<string | null>(null);
 
   // Drag-to-reorder directly on the live preview tiles
@@ -116,14 +114,12 @@ export function PhotoStudio({ onToast }: PhotoStudioProps) {
     if (!silent) pushHistory();
     setPhotos(updated);
     setInlineCroppingId(null);
-    setFrozenLayout(null);
     return updated;
   };
 
   const handleUndo = () => {
     if (history.length === 0) return;
     setInlineCroppingId(null);
-    setFrozenLayout(null);
     const last = history[history.length - 1];
     setHistory((prev) => prev.slice(0, -1));
     setPhotos(last.photos);
@@ -236,9 +232,31 @@ export function PhotoStudio({ onToast }: PhotoStudioProps) {
     [photos, effectiveLayout, sizingMode, uniformBoxRatio, borderStyle]
   );
 
-  // While inline-cropping a tile in a multi-photo layout, freeze outer tile geometry
-  // so handles never jump away from the user's mouse while dragging!
-  const displayedLayout = inlineCroppingId && frozenLayout ? frozenLayout : liveLayout;
+  // While inline-cropping a photo, expand its slot back to its full uncropped aspect ratio
+  // (keeping its existing crop box intact!) so expanding a previous crop is spacious and
+  // consistent — and stays rock-steady while dragging handles.
+  const displayedLayout = useMemo(() => {
+    if (!inlineCroppingId) return liveLayout;
+    const uncroppedActive = photos.map((p) =>
+      p.id === inlineCroppingId ? { ...p, crop: null } : p
+    );
+    return computeCombinerLayout({
+      photos: uncroppedActive,
+      layout: effectiveLayout,
+      sizingMode,
+      uniformBoxRatio,
+      borderStyle,
+      targetLongEdgePx: 1100,
+    });
+  }, [
+    inlineCroppingId,
+    liveLayout,
+    photos,
+    effectiveLayout,
+    sizingMode,
+    uniformBoxRatio,
+    borderStyle,
+  ]);
 
   const exportLongEdge = useMemo(() => {
     if (preset === 'ebay') return 1600;
@@ -277,7 +295,6 @@ export function PhotoStudio({ onToast }: PhotoStudioProps) {
       commitInlineCrop(false);
     }
     setSelectedId(photo.id);
-    setFrozenLayout(liveLayout);
     setInlineCroppingId(photo.id);
 
     // If Same-Size Boxes + Fill mode and photo has no crop yet, pre-fit to box ratio
@@ -324,7 +341,6 @@ export function PhotoStudio({ onToast }: PhotoStudioProps) {
   const removePhoto = (id: string) => {
     if (inlineCroppingId === id) {
       setInlineCroppingId(null);
-      setFrozenLayout(null);
     }
     pushHistory();
     setPhotos((prev) => {
@@ -461,7 +477,6 @@ export function PhotoStudio({ onToast }: PhotoStudioProps) {
               className="btn btn-danger-ghost"
               onClick={() => {
                 setInlineCroppingId(null);
-                setFrozenLayout(null);
                 pushHistory();
                 setPhotos([]);
               }}

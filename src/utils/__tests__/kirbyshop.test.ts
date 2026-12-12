@@ -281,12 +281,17 @@ describe('imageOps & prompts', () => {
     expect(out[49]).toBe(1); // meter unit
   });
 
-  it('selects pure white vs chroma-key green background in Gemini prompts', () => {
+  it('selects pure white vs chroma-key green background in Gemini prompts and builds URL-safe ?prompt= links', async () => {
+    const { buildGeminiPromptUrl } = await import('../../config/geminiPrompts');
     const noWhite = buildNewDecalPrompt({ description: 'red 55', containsWhite: false });
     expect(noWhite).toContain('#FFFFFF');
 
     const withWhite = buildExtractDecalPrompt({ description: 'white STP logo', containsWhite: true });
     expect(withWhite).toContain('#00FF00');
+
+    const url = buildGeminiPromptUrl(withWhite);
+    expect(url.startsWith('https://gemini.google.com/app?prompt=')).toBe(true);
+    expect(decodeURIComponent(url.split('?prompt=')[1])).toBe(withWhite);
   });
 });
 

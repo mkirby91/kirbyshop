@@ -13,7 +13,11 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import type { DecalAsset, NormalizedCrop, RotationDegrees } from '../types';
-import { buildExtractDecalPrompt, buildNewDecalPrompt } from '../config/geminiPrompts';
+import {
+  buildExtractDecalPrompt,
+  buildGeminiPromptUrl,
+  buildNewDecalPrompt,
+} from '../config/geminiPrompts';
 import {
   copyImageBlobToClipboard,
   copyTextToClipboard,
@@ -61,9 +65,11 @@ export function GeminiDecalWizard({ onAddDecal, onToast }: GeminiDecalWizardProp
   const [carPreviewUrl, setCarPreviewUrl] = useState<string | null>(null);
   const [showCarCropModal, setShowCarCropModal] = useState(false);
 
+  // Pre-rendered cropped PNG blob so clipboard write completes in ~2ms before window.open
+  const carPngBlobRef = useRef<Blob | null>(null);
+
   // Step completion checkmarks
-  const [photoCopied, setPhotoCopied] = useState(false);
-  const [promptCopied, setPromptCopied] = useState(false);
+  const [sentToGemini, setSentToGemini] = useState(false);
   const [showPromptDetails, setShowPromptDetails] = useState(false);
 
   // Returned Gemini image + automatic cleanup
@@ -86,17 +92,52 @@ export function GeminiDecalWizard({ onAddDecal, onToast }: GeminiDecalWizardProp
     return buildExtractDecalPrompt({ description, containsWhite });
   }, [mode, description, containsWhite, style]);
 
-  // Update cropped car photo preview
+  // Global Ctrl+V listener so pasting a copied image from Gemini anywhere on this screen works instantly
+  useEffect(() => {
+    const handleWindowPaste = (e: ClipboardEvent) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith('image/')) {
+          const file = item.getAsFile();
+          if (!file) continue;
+          e.preventDefault();
+          void readImageFile(file)
+            .then((loaded) => {
+              setRawResult(loaded);
+              setDecalName((prev) => prev || description.trim() || 'Gemini Decal');
+              onToast('Pasted & cleaned up background automatically!', 'success');
+            })
+            .catch(() => {
+              onToast('Could not read pasted image.', 'error');
+            });
+          return;
+        }
+      }
+    };
+
+    window.addEventListener('paste', handleWindowPaste);
+    return () => window.removeEventListener('paste', handleWindowPaste);
+  }, [description, onToast]);
+
+  // Update cropped car photo preview + pre-render PNG blob for instant clipboard copy
   useEffect(() => {
     if (!carPhoto) {
       setCarPreviewUrl(null);
+      carPngBlobRef.current = null;
       return;
     }
     let active = true;
-    loadImageElement(carPhoto.dataUrl).then((img) => {
+    loadImageElement(carPhoto.dataUrl).then(async (img) => {
       if (!active) return;
-      const cropped = renderCroppedPhotoCanvas(img, carRotation, carCrop, 1000);
+      const cropped = renderCroppedPhotoCanvas(img, carRotation, carCrop, 1400);
       setCarPreviewUrl(cropped.toDataURL('image/jpeg', 0.92));
+      try {
+        const pngBlob = await canvasToBlob(cropped, 'image/png');
+        if (active) carPngBlobRef.current = pngBlob;
+      } catch {
+        if (active) carPngBlobRef.current = null;
+      }
     });
     return () => {
       active = false;
@@ -153,37 +194,62 @@ export function GeminiDecalWizard({ onAddDecal, onToast }: GeminiDecalWizardProp
       setCarPhoto(loaded);
       setCarCrop(null);
       setCarRotation(0);
-      setPhotoCopied(false);
+      setSentToGemini(false);
     } catch {
       onToast('Could not open that car photo.', 'error');
     }
   };
 
-  const handleCopyCarPhoto = async () => {
-    if (!carPhoto) return;
-    try {
-      const img = await loadImageElement(carPhoto.dataUrl);
-      const cropped = renderCroppedPhotoCanvas(img, carRotation, carCrop, 1400);
-      const blob = await canvasToBlob(cropped, 'image/png');
-      const ok = await copyImageBlobToClipboard(blob);
-      if (ok) {
-        setPhotoCopied(true);
-        onToast('Car photo copied! Next, open Gemini and press Ctrl+V to paste it.', 'success');
-      } else {
-        onToast('Your browser blocked copying images directly — you can upload the photo directly in Gemini.', 'info');
+  /**
+   * 1-button launch:
+   * - Extract mode: copies ONLY the cropped car photo to clipboard (so it isn't overwritten by text)
+   *   and embeds the prompt in the URL (`?prompt=...`) for the Gemini URL Prompt extension.
+   * - New Idea mode: embeds `?prompt=...` in the URL and also copies the prompt to clipboard as backup.
+   */
+  const handleLaunchGemini = async () => {
+    const geminiUrl = buildGeminiPromptUrl(generatedPrompt);
+
+    if (mode === 'extract-car') {
+      if (!carPhoto) return;
+      try {
+        let blob = carPngBlobRef.current;
+        if (!blob) {
+          const img = await loadImageElement(carPhoto.dataUrl);
+          const cropped = renderCroppedPhotoCanvas(img, carRotation, carCrop, 1400);
+          blob = await canvasToBlob(cropped, 'image/png');
+          carPngBlobRef.current = blob;
+        }
+        const ok = await copyImageBlobToClipboard(blob);
+        setSentToGemini(true);
+        if (ok) {
+          onToast('Car photo copied! In Gemini, press Ctrl+V to attach it and hit Enter.', 'success');
+        } else {
+          onToast(
+            'Opened Gemini with instructions — upload the car photo manually if your browser blocked image copy.',
+            'info'
+          );
+        }
+      } catch {
+        onToast('Could not copy the car photo, opening Gemini anyway.', 'info');
       }
-    } catch {
-      onToast('Could not copy the car photo.', 'error');
+      window.open(geminiUrl, '_blank', 'noopener,noreferrer');
+      return;
     }
+
+    // New Idea mode (no car photo): put prompt in URL + copy to clipboard as backup
+    await copyTextToClipboard(generatedPrompt);
+    setSentToGemini(true);
+    onToast('Opening Gemini with your instructions ready — just press Enter!', 'success');
+    window.open(geminiUrl, '_blank', 'noopener,noreferrer');
   };
 
-  const handleCopyPromptAndOpen = async () => {
+  const handleManualCopyPrompt = async () => {
     const ok = await copyTextToClipboard(generatedPrompt);
     if (ok) {
-      setPromptCopied(true);
-      onToast('Instructions copied! In Gemini, press Ctrl+V and hit Enter.', 'success');
+      onToast('Prompt text copied to clipboard!', 'success');
+    } else {
+      onToast('Could not copy prompt text.', 'error');
     }
-    window.open('https://gemini.google.com/app', '_blank', 'noopener,noreferrer');
   };
 
   const handlePasteGeminiResult = async () => {
@@ -191,7 +257,7 @@ export function GeminiDecalWizard({ onAddDecal, onToast }: GeminiDecalWizardProp
       const pasted = await readImageFromClipboard();
       if (!pasted) {
         onToast(
-          'No image on clipboard yet. Right-click the image in Gemini, click "Copy image", then click here again.',
+          'No image on clipboard yet. Right-click the image in Gemini, click "Copy image", then click here (or press Ctrl+V).',
           'info'
         );
         return;
@@ -200,7 +266,7 @@ export function GeminiDecalWizard({ onAddDecal, onToast }: GeminiDecalWizardProp
       setDecalName(description.trim() || 'Gemini Decal');
       onToast('Pasted & cleaned up background automatically!', 'success');
     } catch {
-      onToast('Could not read clipboard. Save the image from Gemini and use "Choose Saved Image" below.', 'error');
+      onToast('Could not read clipboard. Press Ctrl+V on this page or use "Choose Saved Image" below.', 'error');
     }
   };
 
@@ -229,8 +295,7 @@ export function GeminiDecalWizard({ onAddDecal, onToast }: GeminiDecalWizardProp
     });
     setRawResult(null);
     setCleanedUrl(null);
-    setPhotoCopied(false);
-    setPromptCopied(false);
+    setSentToGemini(false);
   };
 
   const activeCar = PREVIEW_CARS.find((c) => c.id === previewCar);
@@ -268,8 +333,7 @@ export function GeminiDecalWizard({ onAddDecal, onToast }: GeminiDecalWizardProp
           className={`choice-card ${mode === 'extract-car' ? 'active' : ''}`}
           onClick={() => {
             setMode('extract-car');
-            setPhotoCopied(false);
-            setPromptCopied(false);
+            setSentToGemini(false);
           }}
         >
           <span className="choice-card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -287,7 +351,7 @@ export function GeminiDecalWizard({ onAddDecal, onToast }: GeminiDecalWizardProp
           className={`choice-card ${mode === 'new-idea' ? 'active' : ''}`}
           onClick={() => {
             setMode('new-idea');
-            setPromptCopied(false);
+            setSentToGemini(false);
           }}
         >
           <span className="choice-card-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -424,56 +488,66 @@ export function GeminiDecalWizard({ onAddDecal, onToast }: GeminiDecalWizardProp
             </label>
           </div>
 
-          {/* Step 2: Send to Gemini */}
-          <div className={`step-card ${promptCopied ? 'done' : ''}`}>
+          {/* Step 2: 1-Button Launch to Gemini */}
+          <div className={`step-card ${sentToGemini ? 'done' : ''}`}>
             <div className="step-badge-row">
-              <span className="step-num">{promptCopied ? '✓' : '2'}</span>
+              <span className="step-num">{sentToGemini ? '✓' : '2'}</span>
               <h3 style={{ fontSize: '1.05rem', fontWeight: 800 }}>Send to Free Gemini</h3>
             </div>
-
-            {mode === 'extract-car' && (
-              <button
-                type="button"
-                className={`btn ${photoCopied ? 'btn-success' : 'btn-primary'}`}
-                disabled={!carPhoto}
-                onClick={handleCopyCarPhoto}
-                style={{ width: '100%' }}
-              >
-                {photoCopied ? <Check size={19} /> : <Copy size={19} />}
-                {photoCopied
-                  ? 'Car Photo Copied! (Paste in Gemini with Ctrl+V)'
-                  : 'A. Copy Car Photo to Clipboard'}
-              </button>
-            )}
 
             <button
               id="gemini-copy-open-btn"
               type="button"
-              className={`btn ${promptCopied ? 'btn-success' : 'btn-primary'}`}
-              onClick={handleCopyPromptAndOpen}
+              className={`btn btn-lg ${sentToGemini ? 'btn-success' : 'btn-primary'}`}
+              disabled={mode === 'extract-car' && !carPhoto}
+              onClick={handleLaunchGemini}
               style={{ width: '100%' }}
             >
-              <ExternalLink size={19} />
+              {sentToGemini ? <Check size={20} /> : <ExternalLink size={20} />}
               {mode === 'extract-car'
-                ? 'B. Copy Instructions & Open Gemini'
-                : 'Copy Instructions & Open Gemini'}
+                ? sentToGemini
+                  ? 'Car Photo Copied & Gemini Opened!'
+                  : 'Copy Car Photo & Open Gemini'
+                : sentToGemini
+                  ? 'Gemini Opened with Instructions!'
+                  : 'Open Gemini with Instructions'}
             </button>
 
             <p style={{ fontSize: '0.88rem', color: 'var(--ink-secondary)' }}>
-              In Gemini: press <strong>Ctrl+V</strong>
-              {mode === 'extract-car' ? ' (paste photo, then paste instructions)' : ''} and press{' '}
-              <strong>Enter</strong>. When the decal appears, right-click it → <strong>Copy image</strong>.
+              {mode === 'extract-car' ? (
+                <>
+                  Gemini opens with your instructions filled in — press <strong>Ctrl+V</strong> to attach the car photo and press <strong>Enter</strong>. When the decal appears, right-click it → <strong>Copy image</strong>.
+                </>
+              ) : (
+                <>
+                  Gemini opens with your instructions ready — just press <strong>Enter</strong>. When the decal appears, right-click it → <strong>Copy image</strong>.
+                </>
+              )}
             </p>
 
-            <button
-              type="button"
-              className="btn btn-sm btn-ghost"
-              style={{ alignSelf: 'flex-start', padding: '4px 8px' }}
-              onClick={() => setShowPromptDetails((v) => !v)}
-            >
-              {showPromptDetails ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-              {showPromptDetails ? 'Hide Prompt Text' : 'Inspect Prompt Text'}
-            </button>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+              <button
+                type="button"
+                className="btn btn-sm btn-ghost"
+                style={{ padding: '4px 8px' }}
+                onClick={() => setShowPromptDetails((v) => !v)}
+              >
+                {showPromptDetails ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                {showPromptDetails ? 'Hide Prompt' : 'Inspect Prompt'}
+              </button>
+
+              <button
+                id="gemini-manual-copy-prompt-btn"
+                type="button"
+                className="btn btn-sm btn-ghost"
+                style={{ padding: '4px 8px' }}
+                onClick={handleManualCopyPrompt}
+                title="Copy the prompt text manually if the URL prefill extension is not installed"
+              >
+                <Copy size={14} />
+                Copy Prompt Text
+              </button>
+            </div>
 
             {showPromptDetails && (
               <pre
@@ -509,7 +583,7 @@ export function GeminiDecalWizard({ onAddDecal, onToast }: GeminiDecalWizardProp
               style={{ width: '100%' }}
             >
               <ClipboardPaste size={21} />
-              Paste Decal Here
+              Paste Decal Here (or Ctrl+V)
             </button>
 
             <button
@@ -573,7 +647,7 @@ export function GeminiDecalWizard({ onAddDecal, onToast }: GeminiDecalWizardProp
                 Waiting for Your Decal from Gemini
               </h3>
               <p style={{ maxWidth: 360, color: 'var(--ink-secondary)', fontSize: '0.95rem' }}>
-                Follow Steps 1 → 2 → 3 on the left. As soon as you click{' '}
+                Follow Steps 1 → 2 → 3 on the left. As soon as you press <strong>Ctrl+V</strong> or click{' '}
                 <strong>Paste Decal Here</strong>, KirbyShop removes the solid background and trims the edges automatically.
               </p>
             </div>
@@ -667,7 +741,7 @@ export function GeminiDecalWizard({ onAddDecal, onToast }: GeminiDecalWizardProp
           onConfirm={(c, r) => {
             setCarCrop(c);
             setCarRotation(r);
-            setPhotoCopied(false);
+            setSentToGemini(false);
             setShowCarCropModal(false);
           }}
           onCancel={() => setShowCarCropModal(false)}

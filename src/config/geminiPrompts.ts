@@ -81,3 +81,12 @@ export function buildExtractDecalPrompt(options: GeminiPromptOptions): string {
     getBackgroundInstruction(options.containsWhite),
   ].join('\n');
 }
+
+/**
+ * Builds the Gemini web URL with the prompt embedded as `?prompt=` so URL-prefill
+ * browser extensions (e.g. Gemini URL Prompt) automatically populate Gemini's input box.
+ */
+export function buildGeminiPromptUrl(prompt: string): string {
+  return `https://gemini.google.com/app?prompt=${encodeURIComponent(prompt)}`;
+}
+

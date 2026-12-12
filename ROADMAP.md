@@ -6,8 +6,8 @@ A living backlog of potential upgrades and optional paths for **KirbyShop**, pri
 
 ## 1. Gemini & AI Decal Automation Options
 
-### 1.1 Side-by-Side Gemini Popup + Global `Ctrl+V` Auto-Paste *(Quick Win — $0)*
-- **What it does:** Opens `gemini.google.com` in a positioned side-by-side popup window (`window.open` with explicit width/height) instead of a full tab so both KirbyShop and Gemini stay visible at once. Also adds a global `Ctrl+V` paste listener on the Gemini Wizard screen so pressing `Ctrl+V` anywhere immediately ingests and cleans the copied decal without clicking the Paste button.
+### 1.1 Side-by-Side Gemini Popup *(Quick Win — $0; Global `Ctrl+V` Auto-Paste already shipped)*
+- **What's left:** Optionally open `gemini.google.com` in a positioned side-by-side popup window (`window.open` with explicit width/height) instead of a full tab so both KirbyShop and Gemini stay visible at once. *(Global `Ctrl+V` paste-back and `?prompt=` URL prefill are already live!)*
 - **Cost:** $0 forever.
 - **Reliability:** High — pure standard browser behavior, never breaks when Gemini updates its UI.
 
@@ -29,6 +29,12 @@ A living backlog of potential upgrades and optional paths for **KirbyShop**, pri
 - **Two-part approach:**
   1. **Prompt upgrade (`buildExtractDecalPrompt`):** Ask Gemini to first identify whether the decal on the car is a known real-world brand/sponsor/emblem and search for the authentic logo reference—returning a direct link to an existing clean SVG/isolated PNG if found, or using that authentic reference to keep spelling, proportions, and colors exact when flattening/generating.
   2. **1-Click "Search Clean Logo First" button in KirbyShop:** Opens a pre-filtered Google Images search (e.g., `"<decal name>" vector OR "transparent png" OR svg -car -mockup`) so if the real logo pops up immediately, he can just right-click → **Copy Image** and paste it straight into KirbyShop without needing AI generation at all.
+
+### 1.6 Custom KirbyShop Gemini Companion Chrome Extension *(Pre-Fill Prompt + Auto-Attach Car Photo)*
+- **What it does:** A lightweight Manifest V3 Chrome extension scoped strictly to KirbyShop + `gemini.google.com`. When clicking **Copy Car Photo & Open Gemini**, KirbyShop hands the cropped car PNG + prompt to the extension (via `window.postMessage` → `chrome.storage.session`), and the extension pre-fills the prompt **and** attaches the cropped photo directly into Gemini's composer—stopping there so the user reviews it and presses **Enter** (no auto-submit, no scraping).
+- **Distribution tradeoffs on Windows Chrome:**
+  - *Load Unpacked (Developer Mode):* Free ($0), but Windows Chrome periodically shows a *"Disable developer mode extensions"* warning prompt.
+  - *Unlisted Chrome Web Store:* Zero warning popups + automatic remote updates, requires a one-time **$5** Chrome Web Store developer registration fee *(compare against Option 1.3's $5 prepaid official Gemini API credit, which needs no extension at all)*.
 
 ---
 

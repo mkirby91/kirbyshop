@@ -44,6 +44,88 @@
   --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 
+/* ==================== OPTIONAL DARK MODE (WARM CHARCOAL WORKSHOP) ==================== */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg-page: #171513;
+  --bg-surface: #221f1c;
+  --bg-subtle: #2b2723;
+  --bg-canvas: #12100e;
+  --bg-hover: #302c27;
+
+  --ink-primary: #f3efe8;
+  --ink-secondary: #c2bbb0;
+  --ink-muted: #938b7f;
+
+  --border-light: #35302a;
+  --border-medium: #48423a;
+  --border-strong: #686055;
+
+  --accent-blue: #448ad6;
+  --accent-blue-hover: #5aa0eb;
+  --accent-blue-soft: #1a2d42;
+
+  --accent-green: #2aa368;
+  --accent-green-hover: #36b878;
+  --accent-green-soft: #173325;
+
+  --accent-crimson: #df5244;
+  --accent-crimson-hover: #eb6659;
+  --accent-crimson-soft: #3a1f1c;
+
+  --accent-amber: #f0a944;
+  --accent-amber-soft: #332613;
+  --accent-amber-border: #6b4b1b;
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 4px 14px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 16px 38px rgba(0, 0, 0, 0.58), 0 4px 12px rgba(0, 0, 0, 0.36);
+}
+
+:root[data-theme='dark'] .topbar {
+  background: rgba(29, 26, 23, 0.94);
+}
+
+:root[data-theme='dark'] .banner-amber {
+  color: #f6ce8e;
+}
+
+:root[data-theme='dark'] .banner-blue {
+  border-color: #2b4c70;
+  color: #b7d7f9;
+}
+
+:root[data-theme='dark'] .banner-green {
+  border-color: #255a3e;
+  color: #a9e6c7;
+}
+
+:root[data-theme='dark'] .btn-danger-ghost {
+  border-color: #6b352f;
+}
+
+:root[data-theme='dark'] .saved-sheet-card.active {
+  background: #1c2938;
+}
+
+:root[data-theme='dark'] .step-card.done {
+  border-color: #2b6e4b;
+  background: #182b21;
+}
+
+:root[data-theme='dark'] .checkerboard {
+  background-color: #2a2723;
+  background-image:
+    linear-gradient(45deg, #37332d 25%, transparent 25%),
+    linear-gradient(-45deg, #37332d 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #37332d 75%),
+    linear-gradient(-45deg, transparent 75%, #37332d 75%);
+}
+
+:root[data-theme='dark'] .sheet-paper-card {
+  border-color: #4f4940;
+}
+
 *,
 *::before,
 *::after {
@@ -1148,6 +1230,8 @@ textarea:focus-visible {
   text-align: center;
   border: none;
   outline: none;
+  background: transparent;
+  color: var(--ink-primary);
   font-family: var(--font-mono);
   font-weight: 600;
   padding: 4px;

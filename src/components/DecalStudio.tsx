@@ -1199,7 +1199,7 @@ export function DecalStudio({ onToast }: DecalStudioProps) {
                   <ImageIcon size={20} />
                   {exporting === 'png'
                     ? 'Building PNG...'
-                    : `Save Sheet as PNG (${settings.dpi} DPI)`}
+                    : `Save PNG (${settings.dpi} DPI)`}
                 </button>
 
                 <button

@@ -1,5 +1,6 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AppScreen } from './types';
+import { applyTheme, getStoredTheme, type ThemeMode } from './utils/theme';
 import { TopBar } from './components/TopBar';
 import { HomeScreen } from './components/HomeScreen';
 import { PhotoStudio } from './components/PhotoStudio';
@@ -9,8 +10,17 @@ import { ToastContainer, type ToastMessage } from './components/Toast';
 
 export function App() {
   const [screen, setScreen] = useState<AppScreen>('home');
+  const [theme, setTheme] = useState<ThemeMode>(() => getStoredTheme());
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const nextToastId = useRef(1);
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
+
+  const toggleTheme = useCallback(() => {
+    setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
 
   const showToast = useCallback((text: string, tone: 'info' | 'success' | 'error' = 'info') => {
     const id = nextToastId.current++;
@@ -27,7 +37,12 @@ export function App() {
 
   return (
     <>
-      <TopBar screen={screen} onGoHome={() => navigateTo('home')} />
+      <TopBar
+        screen={screen}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onGoHome={() => navigateTo('home')}
+      />
 
       {screen === 'home' && <HomeScreen onNavigate={navigateTo} />}
       {screen === 'photos' && <PhotoStudio onToast={showToast} />}

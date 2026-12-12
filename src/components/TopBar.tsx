@@ -1,8 +1,11 @@
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Moon, Sun } from 'lucide-react';
 import type { AppScreen } from '../types';
+import type { ThemeMode } from '../utils/theme';
 
 interface TopBarProps {
   screen: AppScreen;
+  theme: ThemeMode;
+  onToggleTheme: () => void;
   onGoHome: () => void;
 }
 
@@ -12,7 +15,7 @@ const SCREEN_TITLES: Record<AppScreen, string> = {
   decals: 'Hot Wheels Decal Sheet',
 };
 
-export function TopBar({ screen, onGoHome }: TopBarProps) {
+export function TopBar({ screen, theme, onToggleTheme, onGoHome }: TopBarProps) {
   return (
     <header className="topbar">
       <div className="topbar-left">
@@ -39,6 +42,17 @@ export function TopBar({ screen, onGoHome }: TopBarProps) {
       </div>
 
       <div className="topbar-right">
+        <button
+          id="theme-toggle-btn"
+          type="button"
+          className="btn btn-sm"
+          onClick={onToggleTheme}
+          title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+        >
+          {theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
+          {theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
+        </button>
+
         {screen !== 'home' && (
           <button
             id="nav-back-home"

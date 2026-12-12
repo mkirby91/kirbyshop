@@ -11,12 +11,15 @@ import {
   US_LETTER_WIDTH_IN,
 } from '../decalPacking';
 import {
+  computeContainedBox,
+  computeCropSourceRect,
   detectWhitePixels,
   findOpaqueBounds,
   injectPngDpi,
   removeSolidBackgroundInPlace,
   sampleCornerBackground,
 } from '../imageOps';
+import { fitAspectCrop, isNearlyFullCrop } from '../../components/InlineCropCanvas';
 import { buildExtractDecalPrompt, buildNewDecalPrompt } from '../../config/geminiPrompts';
 
 describe('combinerLayout', () => {
@@ -282,3 +285,127 @@ describe('imageOps & prompts', () => {
     expect(withWhite).toContain('#00FF00');
   });
 });
+
+describe('crop alignment & accuracy', () => {
+  it('fits any image strictly inside a padded tile container with zero vertical/horizontal overflow', () => {
+    const cases = [
+      // Padded tile from a 2-up side-by-side slot (top 58px reserved for Done bar -> shorter height!)
+      { availW: 480, availH: 260, imgW: 800, imgH: 600 },
+      // Tall portrait photo inside a wide tile
+      { availW: 420, availH: 240, imgW: 600, imgH: 1000 },
+      // Wide landscape photo inside a narrow tile
+      { availW: 200, availH: 380, imgW: 1600, imgH: 900 },
+      // Square photo inside a non-square stage
+      { availW: 640, availH: 480, imgW: 1000, imgH: 1000 },
+    ];
+
+    for (const c of cases) {
+      const box = computeContainedBox(c.availW, c.availH, c.imgW, c.imgH);
+      // Never overflows the available box (prevents top/bottom clipping outside crop rect!)
+      expect(box.width).toBeLessThanOrEqual(c.availW + 1e-6);
+      expect(box.height).toBeLessThanOrEqual(c.availH + 1e-6);
+      // Exact aspect ratio match so normalized [0..1] crop coords map 1:1 to image pixels
+      expect(box.width / box.height).toBeCloseTo(c.imgW / c.imgH, 5);
+      // Maximally fills at least one dimension
+      const fillsW = Math.abs(box.width - c.availW) < 1e-4;
+      const fillsH = Math.abs(box.height - c.availH) < 1e-4;
+      expect(fillsW || fillsH).toBe(true);
+    }
+  });
+
+  it('maps normalized crop rectangles to exact source pixels and preserves full bounds when null', () => {
+    expect(computeCropSourceRect(800, 600, null)).toEqual({
+      sx: 0,
+      sy: 0,
+      sw: 800,
+      sh: 600,
+    });
+
+    // Cropping off the top 25% of an 800x600 image must slice starting at y=150 with height=450
+    expect(
+      computeCropSourceRect(800, 600, { x: 0, y: 0.25, width: 1, height: 0.75 })
+    ).toEqual({
+      sx: 0,
+      sy: 150,
+      sw: 800,
+      sh: 450,
+    });
+
+    // Center sub-crop
+    expect(
+      computeCropSourceRect(1000, 800, { x: 0.1, y: 0.2, width: 0.5, height: 0.5 })
+    ).toEqual({
+      sx: 100,
+      sy: 160,
+      sw: 500,
+      sh: 400,
+    });
+  });
+
+  it('keeps aspect-fitted crops strictly inside [0..1] and recognizes full-image crops cleanly', () => {
+    expect(isNearlyFullCrop({ x: 0, y: 0, width: 1, height: 1 })).toBe(true);
+    expect(isNearlyFullCrop({ x: 0, y: 0.05, width: 1, height: 0.95 })).toBe(false);
+
+    const squareOnWide = fitAspectCrop(1600, 800, 1);
+    expect(squareOnWide.x).toBeCloseTo(0.25, 5);
+    expect(squareOnWide.width).toBeCloseTo(0.5, 5);
+    expect(squareOnWide.y).toBe(0);
+    expect(squareOnWide.height).toBe(1);
+
+    const wideOnTall = fitAspectCrop(600, 1200, 4 / 3);
+    expect(wideOnTall.x).toBe(0);
+    expect(wideOnTall.width).toBe(1);
+    expect(wideOnTall.y).toBeGreaterThan(0);
+    expect(wideOnTall.y + wideOnTall.height).toBeLessThanOrEqual(1 + 1e-6);
+    const resultingPixelRatio = (wideOnTall.width * 600) / (wideOnTall.height * 1200);
+    expect(resultingPixelRatio).toBeCloseTo(4 / 3, 4);
+  });
+
+  it('restores original slot ratio when re-entering crop mode on a previously cropped photo', () => {
+    const p1: CombinerPhoto = {
+      id: 'p1',
+      name: 'wide.jpg',
+      dataUrl: '',
+      naturalWidth: 1600,
+      naturalHeight: 1200, // 4:3
+      rotation: 0,
+      crop: { x: 0.35, y: 0, width: 0.3, height: 1 }, // previously cropped into skinny 0.4:1 slice
+      slotFit: 'fill',
+    };
+    const p2: CombinerPhoto = {
+      id: 'p2',
+      name: 'tall.jpg',
+      dataUrl: '',
+      naturalWidth: 900,
+      naturalHeight: 1200, // 3:4
+      rotation: 0,
+      crop: null,
+      slotFit: 'fill',
+    };
+
+    const croppedLayout = computeCombinerLayout({
+      photos: [p1, p2],
+      layout: 'side-by-side',
+      sizingMode: 'keep-shape',
+      uniformBoxRatio: '4:3',
+      borderStyle: 'white',
+      targetLongEdgePx: 1100,
+    });
+    // While displaying cropped result, p1 is narrower than p2
+    expect(croppedLayout.slots[0].width).toBeLessThan(croppedLayout.slots[1].width);
+
+    // Re-entering crop mode on p1 temporarily computes layout with p1.crop = null
+    const recropLayout = computeCombinerLayout({
+      photos: [{ ...p1, crop: null }, p2],
+      layout: 'side-by-side',
+      sizingMode: 'keep-shape',
+      uniformBoxRatio: '4:3',
+      borderStyle: 'white',
+      targetLongEdgePx: 1100,
+    });
+    // Slot 0 immediately expands back to its full 4:3 width (> p2's 3:4 width)
+    expect(recropLayout.slots[0].width).toBeGreaterThan(recropLayout.slots[1].width);
+    expect(recropLayout.slots[0].width / recropLayout.slots[0].height).toBeCloseTo(4 / 3, 2);
+  });
+});
+

@@ -1,7 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { NormalizedCrop, RotationDegrees } from '../types';
 import { loadImageElement } from '../utils/fileIO';
-import { renderRotatedCanvas } from '../utils/imageOps';
+import {
+  computeContainedBox,
+  getRotatedDimensions,
+  renderRotatedCanvas,
+} from '../utils/imageOps';
 
 type HandleKind = 'move' | 'nw' | 'ne' | 'sw' | 'se' | 'n' | 's' | 'w' | 'e';
 
@@ -29,6 +33,8 @@ export interface InlineCropCanvasProps {
   imageDataUrl: string;
   rotation: RotationDegrees;
   crop: NormalizedCrop | null;
+  naturalWidth?: number;
+  naturalHeight?: number;
   aspectRatio?: number | null;
   /** 'stage' fills a big single-photo stage; 'tile' fills inside a combiner slot */
   variant?: 'stage' | 'tile';
@@ -36,21 +42,34 @@ export interface InlineCropCanvasProps {
 }
 
 /**
- * Interactive crop overlay that works both on a full single-photo stage AND directly
- * inside an individual photo slot on the live multi-photo combiner preview.
+ * Interactive crop overlay that measures its container with ResizeObserver and sets exact
+ * pixel dimensions on the image wrapper via computeContainedBox(), guaranteeing that the
+ * displayed image and the crop coordinate box ALWAYS align 1:1 with zero overflow.
  */
 export function InlineCropCanvas({
   imageDataUrl,
   rotation,
   crop,
+  naturalWidth,
+  naturalHeight,
   aspectRatio = null,
   variant = 'stage',
   onChange,
 }: InlineCropCanvasProps) {
-  const [rotatedUrl, setRotatedUrl] = useState<string>(imageDataUrl);
-  const [imgDims, setImgDims] = useState<{ w: number; h: number }>({ w: 1000, h: 1000 });
-  const activeCrop = crop ?? FULL_CROP;
+  const initialDims =
+    naturalWidth && naturalHeight
+      ? getRotatedDimensions(naturalWidth, naturalHeight, rotation)
+      : { width: 1000, height: 750 };
 
+  const [rotatedUrl, setRotatedUrl] = useState<string>(rotation === 0 ? imageDataUrl : '');
+  const [imgDims, setImgDims] = useState<{ w: number; h: number }>({
+    w: initialDims.width,
+    h: initialDims.height,
+  });
+  const [availSize, setAvailSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
+
+  const activeCrop = crop ?? FULL_CROP;
+  const wrapRef = useRef<HTMLDivElement | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const dragRef = useRef<{
     kind: HandleKind;
@@ -61,18 +80,64 @@ export function InlineCropCanvas({
     boxH: number;
   } | null>(null);
 
+  // Measure exact available inner space inside wrapRef (minus padding)
+  useLayoutEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+
+    const measure = () => {
+      const style = window.getComputedStyle(el);
+      const padX = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+      const padY = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+      const w = Math.max(40, el.clientWidth - padX);
+      const h = Math.max(40, el.clientHeight - padY);
+      setAvailSize((prev) => (Math.abs(prev.w - w) < 0.5 && Math.abs(prev.h - h) < 0.5 ? prev : { w, h }));
+    };
+
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [variant]);
+
+  // Keep rotated image & exact pixel dimensions synced
   useEffect(() => {
     let active = true;
-    loadImageElement(imageDataUrl).then((img) => {
-      if (!active) return;
-      const canvas = renderRotatedCanvas(img, rotation);
-      setImgDims({ w: canvas.width, h: canvas.height });
-      setRotatedUrl(canvas.toDataURL('image/jpeg', 0.92));
-    });
+
+    if (rotation === 0) {
+      setRotatedUrl(imageDataUrl);
+      if (naturalWidth && naturalHeight) {
+        setImgDims({ w: naturalWidth, h: naturalHeight });
+      }
+      loadImageElement(imageDataUrl)
+        .then((img) => {
+          if (!active) return;
+          setImgDims({ w: img.naturalWidth, h: img.naturalHeight });
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+      };
+    }
+
+    loadImageElement(imageDataUrl)
+      .then((img) => {
+        if (!active) return;
+        const canvas = renderRotatedCanvas(img, rotation);
+        setImgDims({ w: canvas.width, h: canvas.height });
+        setRotatedUrl(canvas.toDataURL('image/jpeg', 0.92));
+      })
+      .catch(() => {});
+
     return () => {
       active = false;
     };
-  }, [imageDataUrl, rotation]);
+  }, [imageDataUrl, rotation, naturalWidth, naturalHeight]);
+
+  const fitted =
+    availSize.w > 0 && availSize.h > 0
+      ? computeContainedBox(availSize.w, availSize.h, imgDims.w, imgDims.h)
+      : null;
 
   const startDrag = (e: React.PointerEvent, kind: HandleKind) => {
     e.preventDefault();
@@ -177,48 +242,62 @@ export function InlineCropCanvas({
 
   return (
     <div
+      ref={wrapRef}
       className={isTile ? 'inline-tile-crop-wrap' : 'crop-stage-wrap'}
       onPointerMove={onPointerMove}
       onPointerUp={endDrag}
       onPointerCancel={endDrag}
       onClick={(e) => e.stopPropagation()}
     >
-      <div className={`crop-image-box ${isTile ? 'inline-tile-crop-box' : ''}`} ref={boxRef}>
-        <img
-          src={rotatedUrl}
-          alt="Crop selection"
-          draggable={false}
-          style={
-            isTile
-              ? { maxWidth: '100%', maxHeight: '100%', width: 'auto', height: 'auto', display: 'block' }
-              : undefined
-          }
-        />
+      {fitted && rotatedUrl && (
         <div
-          className="crop-rect"
+          ref={boxRef}
+          className={`crop-image-box ${isTile ? 'inline-tile-crop-box' : ''}`}
           style={{
-            left: `${activeCrop.x * 100}%`,
-            top: `${activeCrop.y * 100}%`,
-            width: `${activeCrop.width * 100}%`,
-            height: `${activeCrop.height * 100}%`,
+            width: `${fitted.width}px`,
+            height: `${fitted.height}px`,
+            flexShrink: 0,
           }}
-          onPointerDown={(e) => startDrag(e, 'move')}
         >
-          <div className="crop-grid-line" style={{ left: '33.33%', top: 0, bottom: 0, width: 1 }} />
-          <div className="crop-grid-line" style={{ left: '66.66%', top: 0, bottom: 0, width: 1 }} />
-          <div className="crop-grid-line" style={{ top: '33.33%', left: 0, right: 0, height: 1 }} />
-          <div className="crop-grid-line" style={{ top: '66.66%', left: 0, right: 0, height: 1 }} />
+          <img
+            src={rotatedUrl}
+            alt="Crop selection"
+            draggable={false}
+            style={{
+              width: '100%',
+              height: '100%',
+              maxWidth: 'none',
+              maxHeight: 'none',
+              display: 'block',
+              pointerEvents: 'none',
+            }}
+          />
+          <div
+            className="crop-rect"
+            style={{
+              left: `${activeCrop.x * 100}%`,
+              top: `${activeCrop.y * 100}%`,
+              width: `${activeCrop.width * 100}%`,
+              height: `${activeCrop.height * 100}%`,
+            }}
+            onPointerDown={(e) => startDrag(e, 'move')}
+          >
+            <div className="crop-grid-line" style={{ left: '33.33%', top: 0, bottom: 0, width: 1 }} />
+            <div className="crop-grid-line" style={{ left: '66.66%', top: 0, bottom: 0, width: 1 }} />
+            <div className="crop-grid-line" style={{ top: '33.33%', left: 0, right: 0, height: 1 }} />
+            <div className="crop-grid-line" style={{ top: '66.66%', left: 0, right: 0, height: 1 }} />
 
-          <div className={`crop-handle nw ${isTile ? 'tile-handle' : ''}`} onPointerDown={(e) => startDrag(e, 'nw')} />
-          <div className={`crop-handle ne ${isTile ? 'tile-handle' : ''}`} onPointerDown={(e) => startDrag(e, 'ne')} />
-          <div className={`crop-handle sw ${isTile ? 'tile-handle' : ''}`} onPointerDown={(e) => startDrag(e, 'sw')} />
-          <div className={`crop-handle se ${isTile ? 'tile-handle' : ''}`} onPointerDown={(e) => startDrag(e, 'se')} />
-          <div className={`crop-handle n ${isTile ? 'tile-handle' : ''}`} onPointerDown={(e) => startDrag(e, 'n')} />
-          <div className={`crop-handle s ${isTile ? 'tile-handle' : ''}`} onPointerDown={(e) => startDrag(e, 's')} />
-          <div className={`crop-handle w ${isTile ? 'tile-handle' : ''}`} onPointerDown={(e) => startDrag(e, 'w')} />
-          <div className={`crop-handle e ${isTile ? 'tile-handle' : ''}`} onPointerDown={(e) => startDrag(e, 'e')} />
+            <div className={`crop-handle nw ${isTile ? 'tile-handle' : ''}`} onPointerDown={(e) => startDrag(e, 'nw')} />
+            <div className={`crop-handle ne ${isTile ? 'tile-handle' : ''}`} onPointerDown={(e) => startDrag(e, 'ne')} />
+            <div className={`crop-handle sw ${isTile ? 'tile-handle' : ''}`} onPointerDown={(e) => startDrag(e, 'sw')} />
+            <div className={`crop-handle se ${isTile ? 'tile-handle' : ''}`} onPointerDown={(e) => startDrag(e, 'se')} />
+            <div className={`crop-handle n ${isTile ? 'tile-handle' : ''}`} onPointerDown={(e) => startDrag(e, 'n')} />
+            <div className={`crop-handle s ${isTile ? 'tile-handle' : ''}`} onPointerDown={(e) => startDrag(e, 's')} />
+            <div className={`crop-handle w ${isTile ? 'tile-handle' : ''}`} onPointerDown={(e) => startDrag(e, 'w')} />
+            <div className={`crop-handle e ${isTile ? 'tile-handle' : ''}`} onPointerDown={(e) => startDrag(e, 'e')} />
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

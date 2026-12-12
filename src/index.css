@@ -677,11 +677,13 @@ textarea:focus-visible {
 .crop-stage-wrap {
   background: #23201d;
   border-radius: var(--radius-lg);
-  padding: 18px;
+  padding: 20px;
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 400px;
+  width: 100%;
+  height: min(58vh, 520px);
+  min-height: 360px;
   user-select: none;
   touch-action: none;
   overflow: hidden;
@@ -689,19 +691,8 @@ textarea:focus-visible {
 
 .crop-image-box {
   position: relative;
-  display: inline-block;
-  line-height: 0;
-  max-width: 100%;
-}
-
-.crop-image-box img,
-.crop-image-box canvas {
   display: block;
-  max-width: 100%;
-  max-height: 60vh;
-  width: auto;
-  height: auto;
-  pointer-events: none;
+  line-height: 0;
 }
 
 .crop-shade {
@@ -997,23 +988,10 @@ textarea:focus-visible {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 54px 14px 14px;
+  padding: 58px 16px 16px;
   overflow: hidden;
   touch-action: none;
   user-select: none;
-}
-
-.inline-tile-crop-box {
-  max-width: 100%;
-  max-height: 100%;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.inline-tile-crop-box img {
-  max-height: 100% !important;
-  max-width: 100% !important;
 }
 
 .crop-handle.tile-handle {

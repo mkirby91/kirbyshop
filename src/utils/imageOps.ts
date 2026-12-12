@@ -12,6 +12,27 @@ export function getRotatedDimensions(
 }
 
 /**
+ * Computes the exact largest width & height matching (imgW / imgH) that fits
+ * strictly inside (availW x availH) with zero overflow or distortion.
+ */
+export function computeContainedBox(
+  availW: number,
+  availH: number,
+  imgW: number,
+  imgH: number
+): { width: number; height: number } {
+  if (availW <= 0 || availH <= 0 || imgW <= 0 || imgH <= 0) {
+    return { width: Math.max(1, availW), height: Math.max(1, availH) };
+  }
+  const imgAspect = imgW / imgH;
+  const availAspect = availW / availH;
+  if (imgAspect > availAspect) {
+    return { width: availW, height: availW / imgAspect };
+  }
+  return { width: availH * imgAspect, height: availH };
+}
+
+/**
  * Draws an image rotated by 0/90/180/270 degrees onto a fresh canvas.
  */
 export function renderRotatedCanvas(
@@ -37,6 +58,31 @@ export function renderRotatedCanvas(
   return canvas;
 }
 
+export interface PixelRect {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+}
+
+/**
+ * Maps a normalized [0..1] crop rectangle to exact integer source pixels on a rotated image.
+ */
+export function computeCropSourceRect(
+  fullW: number,
+  fullH: number,
+  crop: NormalizedCrop | null
+): PixelRect {
+  if (!crop) {
+    return { sx: 0, sy: 0, sw: fullW, sh: fullH };
+  }
+  const sx = Math.max(0, Math.min(fullW - 1, Math.round(crop.x * fullW)));
+  const sy = Math.max(0, Math.min(fullH - 1, Math.round(crop.y * fullH)));
+  const sw = Math.max(1, Math.min(fullW - sx, Math.round(crop.width * fullW)));
+  const sh = Math.max(1, Math.min(fullH - sy, Math.round(crop.height * fullH)));
+  return { sx, sy, sw, sh };
+}
+
 /**
  * Renders a rotated + normalized-cropped image to a canvas, optionally capped at maxEdgePx.
  */
@@ -50,10 +96,7 @@ export function renderCroppedPhotoCanvas(
   const fullW = rotated.width;
   const fullH = rotated.height;
 
-  const sx = crop ? Math.max(0, Math.round(crop.x * fullW)) : 0;
-  const sy = crop ? Math.max(0, Math.round(crop.y * fullH)) : 0;
-  const sw = crop ? Math.max(1, Math.min(fullW - sx, Math.round(crop.width * fullW))) : fullW;
-  const sh = crop ? Math.max(1, Math.min(fullH - sy, Math.round(crop.height * fullH))) : fullH;
+  const { sx, sy, sw, sh } = computeCropSourceRect(fullW, fullH, crop);
 
   let outW = sw;
   let outH = sh;

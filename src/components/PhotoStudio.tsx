@@ -604,6 +604,8 @@ export function PhotoStudio({ onToast }: PhotoStudioProps) {
                   imageDataUrl={singlePhoto.dataUrl}
                   rotation={singlePhoto.rotation}
                   crop={singlePhoto.crop}
+                  naturalWidth={singlePhoto.naturalWidth}
+                  naturalHeight={singlePhoto.naturalHeight}
                   aspectRatio={singleAspectPreset}
                   variant="stage"
                   onChange={(nextCrop) => {
@@ -747,6 +749,8 @@ export function PhotoStudio({ onToast }: PhotoStudioProps) {
                               imageDataUrl={photo.dataUrl}
                               rotation={photo.rotation}
                               crop={inlineDraftCrop}
+                              naturalWidth={photo.naturalWidth}
+                              naturalHeight={photo.naturalHeight}
                               aspectRatio={
                                 sizingMode === 'same-box' && photo.slotFit === 'fill'
                                   ? getUniformBoxAspect(uniformBoxRatio)

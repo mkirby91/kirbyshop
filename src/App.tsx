@@ -4,6 +4,7 @@ import { TopBar } from './components/TopBar';
 import { HomeScreen } from './components/HomeScreen';
 import { PhotoStudio } from './components/PhotoStudio';
 import { DecalStudio } from './components/DecalStudio';
+import { BuildFooter } from './components/BuildFooter';
 import { ToastContainer, type ToastMessage } from './components/Toast';
 
 export function App() {
@@ -32,6 +33,7 @@ export function App() {
       {screen === 'photos' && <PhotoStudio onToast={showToast} />}
       {screen === 'decals' && <DecalStudio onToast={showToast} />}
 
+      <BuildFooter onToast={showToast} />
       <ToastContainer toasts={toasts} />
     </>
   );

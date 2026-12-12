@@ -438,6 +438,14 @@ describe('crop alignment & accuracy', () => {
     const adaptedBackWide = fitCropToAspect(imgW, imgH, adaptedTall, 4 / 3);
     expect((adaptedBackWide.width * imgW) / (adaptedBackWide.height * imgH)).toBeCloseTo(4 / 3, 4);
   });
+
+  it('formats build ISO timestamps cleanly and falls back gracefully on invalid strings', async () => {
+    const { formatBuildTimestamp } = await import('../buildInfo');
+    const formatted = formatBuildTimestamp('2026-12-12T04:15:00.000Z');
+    expect(formatted.length).toBeGreaterThan(5);
+    expect(formatBuildTimestamp('not-a-date')).toBe('not-a-date');
+  });
 });
+
 
 

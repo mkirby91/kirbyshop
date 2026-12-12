@@ -136,9 +136,7 @@ textarea:focus-visible {
   width: 38px;
   height: 38px;
   border-radius: 9px;
-  object-fit: cover;
-  box-shadow: var(--shadow-sm);
-  border: 1px solid var(--border-light);
+  object-fit: contain;
 }
 
 .brand-name {

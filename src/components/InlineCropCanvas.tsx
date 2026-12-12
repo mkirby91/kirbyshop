@@ -29,6 +29,42 @@ export function fitAspectCrop(imgW: number, imgH: number, targetAspect: number):
   return { x: 0, y: (1 - normH) / 2, width: 1, height: normH };
 }
 
+/**
+ * Fits an existing normalized crop (or the full image if null) to match a target
+ * pixel aspect ratio, returning the exact centered sub-rectangle shown by Fill/cover.
+ */
+export function fitCropToAspect(
+  imgW: number,
+  imgH: number,
+  existingCrop: NormalizedCrop | null,
+  targetAspect: number
+): NormalizedCrop {
+  const base = existingCrop ?? FULL_CROP;
+  const basePxW = base.width * imgW;
+  const basePxH = base.height * imgH;
+  const baseAspect = basePxW / Math.max(1, basePxH);
+
+  if (Math.abs(baseAspect - targetAspect) / Math.max(0.01, targetAspect) < 0.005) {
+    return base;
+  }
+
+  let nextPxW: number;
+  let nextPxH: number;
+  if (baseAspect > targetAspect) {
+    nextPxH = basePxH;
+    nextPxW = basePxH * targetAspect;
+  } else {
+    nextPxW = basePxW;
+    nextPxH = basePxW / targetAspect;
+  }
+
+  const nextW = clamp(nextPxW / Math.max(1, imgW), 0.05, 1);
+  const nextH = clamp(nextPxH / Math.max(1, imgH), 0.05, 1);
+  const nextX = clamp(base.x + (base.width - nextW) / 2, 0, 1 - nextW);
+  const nextY = clamp(base.y + (base.height - nextH) / 2, 0, 1 - nextH);
+  return { x: nextX, y: nextY, width: nextW, height: nextH };
+}
+
 export interface InlineCropCanvasProps {
   imageDataUrl: string;
   rotation: RotationDegrees;

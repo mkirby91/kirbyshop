@@ -46,7 +46,7 @@ import {
   getRotatedDimensions,
   renderCroppedPhotoCanvas,
 } from '../utils/imageOps';
-import { fitAspectCrop, InlineCropCanvas } from './InlineCropCanvas';
+import { fitAspectCrop, fitCropToAspect, InlineCropCanvas } from './InlineCropCanvas';
 import { CropModal } from './CropModal';
 
 interface PhotoStudioProps {
@@ -297,10 +297,13 @@ export function PhotoStudio({ onToast }: PhotoStudioProps) {
     setSelectedId(photo.id);
     setInlineCroppingId(photo.id);
 
-    // If Same-Size Boxes + Fill mode and photo has no crop yet, pre-fit to box ratio
-    if (sizingMode === 'same-box' && photo.slotFit === 'fill' && !photo.crop) {
+    // In Same-Size Boxes + Fill mode, always start the crop boundary in the CURRENT Box Shape
+    // (matching the centered cover region already visible on screen even if Box Shape changed!)
+    if (sizingMode === 'same-box' && photo.slotFit === 'fill') {
       const rot = getRotatedDimensions(photo.naturalWidth, photo.naturalHeight, photo.rotation);
-      setInlineDraftCrop(fitAspectCrop(rot.width, rot.height, getUniformBoxAspect(uniformBoxRatio)));
+      setInlineDraftCrop(
+        fitCropToAspect(rot.width, rot.height, photo.crop, getUniformBoxAspect(uniformBoxRatio))
+      );
     } else {
       setInlineDraftCrop(photo.crop);
     }
@@ -320,15 +323,22 @@ export function PhotoStudio({ onToast }: PhotoStudioProps) {
 
   const rotatePhoto = (id: string, delta: 90 | -90 = 90) => {
     pushHistory();
+    const target = photos.find((p) => p.id === id);
+    const nextRot = target
+      ? (((((target.rotation + delta) % 360) + 360) % 360) as RotationDegrees)
+      : 0;
     setPhotos((prev) =>
-      prev.map((p) => {
-        if (p.id !== id) return p;
-        const nextRot = ((((p.rotation + delta) % 360) + 360) % 360) as RotationDegrees;
-        return { ...p, rotation: nextRot, crop: null };
-      })
+      prev.map((p) => (p.id === id ? { ...p, rotation: nextRot, crop: null } : p))
     );
-    if (inlineCroppingId === id) {
-      setInlineDraftCrop(null);
+    if (inlineCroppingId === id && target) {
+      if (sizingMode === 'same-box' && target.slotFit === 'fill') {
+        const nextDims = getRotatedDimensions(target.naturalWidth, target.naturalHeight, nextRot);
+        setInlineDraftCrop(
+          fitAspectCrop(nextDims.width, nextDims.height, getUniformBoxAspect(uniformBoxRatio))
+        );
+      } else {
+        setInlineDraftCrop(null);
+      }
     }
   };
 
@@ -785,7 +795,24 @@ export function PhotoStudio({ onToast }: PhotoStudioProps) {
                               <button
                                 type="button"
                                 className="slot-pill-btn"
-                                onClick={() => setInlineDraftCrop(null)}
+                                onClick={() => {
+                                  if (sizingMode === 'same-box' && photo.slotFit === 'fill') {
+                                    const rot = getRotatedDimensions(
+                                      photo.naturalWidth,
+                                      photo.naturalHeight,
+                                      photo.rotation
+                                    );
+                                    setInlineDraftCrop(
+                                      fitAspectCrop(
+                                        rot.width,
+                                        rot.height,
+                                        getUniformBoxAspect(uniformBoxRatio)
+                                      )
+                                    );
+                                  } else {
+                                    setInlineDraftCrop(null);
+                                  }
+                                }}
                                 title="Reset Crop"
                               >
                                 Reset
@@ -1144,7 +1171,23 @@ export function PhotoStudio({ onToast }: PhotoStudioProps) {
           subtitle="Larger crop view — your other photos stay untouched."
           imageDataUrl={expandedModalPhoto.dataUrl}
           initialRotation={expandedModalPhoto.rotation}
-          initialCrop={expandedModalPhoto.crop}
+          initialCrop={
+            sizingMode === 'same-box' && expandedModalPhoto.slotFit === 'fill'
+              ? (() => {
+                  const rot = getRotatedDimensions(
+                    expandedModalPhoto.naturalWidth,
+                    expandedModalPhoto.naturalHeight,
+                    expandedModalPhoto.rotation
+                  );
+                  return fitCropToAspect(
+                    rot.width,
+                    rot.height,
+                    expandedModalPhoto.crop,
+                    getUniformBoxAspect(uniformBoxRatio)
+                  );
+                })()
+              : expandedModalPhoto.crop
+          }
           lockedAspectRatio={
             sizingMode === 'same-box' && expandedModalPhoto.slotFit === 'fill'
               ? getUniformBoxAspect(uniformBoxRatio)

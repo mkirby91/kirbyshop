@@ -19,7 +19,11 @@ import {
   removeSolidBackgroundInPlace,
   sampleCornerBackground,
 } from '../imageOps';
-import { fitAspectCrop, isNearlyFullCrop } from '../../components/InlineCropCanvas';
+import {
+  fitAspectCrop,
+  fitCropToAspect,
+  isNearlyFullCrop,
+} from '../../components/InlineCropCanvas';
 import { buildExtractDecalPrompt, buildNewDecalPrompt } from '../../config/geminiPrompts';
 
 describe('combinerLayout', () => {
@@ -407,5 +411,33 @@ describe('crop alignment & accuracy', () => {
     expect(recropLayout.slots[0].width).toBeGreaterThan(recropLayout.slots[1].width);
     expect(recropLayout.slots[0].width / recropLayout.slots[0].height).toBeCloseTo(4 / 3, 2);
   });
+
+  it('adapts an existing crop cleanly to the current Box Shape when switching 4:3 -> 1:1 -> 3:4', () => {
+    const imgW = 1600;
+    const imgH = 1200;
+
+    // 1. User previously cropped to a 4:3 region centered at (0.5, 0.5)
+    const crop43 = { x: 0.1, y: 0.1, width: 0.8, height: 0.8 };
+    expect((crop43.width * imgW) / (crop43.height * imgH)).toBeCloseTo(4 / 3, 4);
+
+    // 2. User switches Box Shape to Square (1:1) and clicks Crop -> boundary must be 1:1!
+    const adaptedSquare = fitCropToAspect(imgW, imgH, crop43, 1);
+    expect((adaptedSquare.width * imgW) / (adaptedSquare.height * imgH)).toBeCloseTo(1, 4);
+    expect(adaptedSquare.x + adaptedSquare.width / 2).toBeCloseTo(0.5, 4);
+    expect(adaptedSquare.y + adaptedSquare.height / 2).toBeCloseTo(0.5, 4);
+
+    // 3. User switches Box Shape to Tall (3:4) and clicks Crop -> boundary must be 3:4!
+    const adaptedTall = fitCropToAspect(imgW, imgH, adaptedSquare, 3 / 4);
+    expect((adaptedTall.width * imgW) / (adaptedTall.height * imgH)).toBeCloseTo(3 / 4, 4);
+    expect(adaptedTall.x).toBeGreaterThanOrEqual(0);
+    expect(adaptedTall.y).toBeGreaterThanOrEqual(0);
+    expect(adaptedTall.x + adaptedTall.width).toBeLessThanOrEqual(1 + 1e-6);
+    expect(adaptedTall.y + adaptedTall.height).toBeLessThanOrEqual(1 + 1e-6);
+
+    // 4. Switching back from Tall (3:4) to Wide (4:3) -> boundary must be 4:3!
+    const adaptedBackWide = fitCropToAspect(imgW, imgH, adaptedTall, 4 / 3);
+    expect((adaptedBackWide.width * imgW) / (adaptedBackWide.height * imgH)).toBeCloseTo(4 / 3, 4);
+  });
 });
+
 

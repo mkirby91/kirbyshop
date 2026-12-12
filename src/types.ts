@@ -1,4 +1,4 @@
-export type AppScreen = 'home' | 'crop' | 'combine' | 'decals';
+export type AppScreen = 'home' | 'photos' | 'decals';
 
 /** Normalized crop box in 0..1 coordinates relative to the rotated image */
 export interface NormalizedCrop {

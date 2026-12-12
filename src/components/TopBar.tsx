@@ -8,8 +8,7 @@ interface TopBarProps {
 
 const SCREEN_TITLES: Record<AppScreen, string> = {
   home: '',
-  crop: 'Crop a Photo',
-  combine: 'Combine Photos',
+  photos: 'Photos — Crop & Combine',
   decals: 'Hot Wheels Decal Sheet',
 };
 

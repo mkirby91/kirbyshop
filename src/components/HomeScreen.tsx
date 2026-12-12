@@ -1,4 +1,4 @@
-import { Crop, LayoutGrid, Printer, ArrowRight, ShieldCheck } from 'lucide-react';
+import { Images, Printer, ArrowRight, ShieldCheck } from 'lucide-react';
 import type { AppScreen } from '../types';
 
 interface HomeScreenProps {
@@ -10,43 +10,25 @@ export function HomeScreen({ onNavigate }: HomeScreenProps) {
     <main className="main-container">
       <div className="home-hero">
         <h1>What would you like to do?</h1>
-        <p>Pick one of the three tools below. Your original photos are always kept safe.</p>
+        <p>Pick a tool below. Your original photos are always kept safe.</p>
       </div>
 
       <section className="home-grid" aria-label="KirbyShop Tools">
         <button
-          id="home-card-crop"
+          id="home-card-photos"
           type="button"
           className="home-card"
-          onClick={() => onNavigate('crop')}
+          onClick={() => onNavigate('photos')}
         >
           <div className="home-card-icon blue">
-            <Crop size={30} strokeWidth={2.2} />
+            <Images size={32} strokeWidth={2.1} />
           </div>
-          <h2>Crop a Photo</h2>
+          <h2>Photos (Crop &amp; Combine)</h2>
           <p>
-            Trim edges, rotate sideways photos, and save a clean copy ready for eBay or forum posts.
+            Crop or rotate a single photo, or add 2 to 4 photos to put them side-by-side, top-and-bottom, or in a 2×2 grid for eBay and forums.
           </p>
           <span className="home-card-cta">
-            Open Crop Tool <ArrowRight size={18} />
-          </span>
-        </button>
-
-        <button
-          id="home-card-combine"
-          type="button"
-          className="home-card green-cta"
-          onClick={() => onNavigate('combine')}
-        >
-          <div className="home-card-icon green">
-            <LayoutGrid size={30} strokeWidth={2.2} />
-          </div>
-          <h2>Combine Photos</h2>
-          <p>
-            Put 2, 3, or 4 photos together side-by-side, top-and-bottom, or in a 2×2 grid. Crop or reorder any photo easily.
-          </p>
-          <span className="home-card-cta">
-            Open Photo Combiner <ArrowRight size={18} />
+            Open Photo Studio <ArrowRight size={18} />
           </span>
         </button>
 
@@ -57,7 +39,7 @@ export function HomeScreen({ onNavigate }: HomeScreenProps) {
           onClick={() => onNavigate('decals')}
         >
           <div className="home-card-icon crimson">
-            <Printer size={30} strokeWidth={2.2} />
+            <Printer size={32} strokeWidth={2.1} />
           </div>
           <h2>Hot Wheels Decals</h2>
           <p>
